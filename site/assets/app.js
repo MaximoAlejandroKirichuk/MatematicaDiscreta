@@ -6,6 +6,7 @@
   const UNIT_LABEL = META.unitLabel || "Unidad";
   const UNIT_PLURAL = META.unitPlural || "unidades";
   const UNIT_SHORT = META.unitShort || "U";
+  const ALL_LABEL = META.allLabel || `Todas las ${UNIT_PLURAL}`;
   const STATUS = ["learning", "done", "skip"];
   const units = (window.COURSE_UNITS || []).slice().sort((a, b) => a.number - b.number);
 
@@ -76,7 +77,7 @@
     quick.innerHTML = "";
 
     const allBtn = el("button", { type: "button", class: "unit-btn", dataset: { unit: "all" } },
-      `<span><span class="unit-btn-name">Todas las ${UNIT_PLURAL}</span><span class="unit-btn-sub">Mapa completo (${units.length} ${UNIT_PLURAL} · ${topics.length} temas)</span></span><span class="count-pill" data-count="all"></span>`);
+      `<span><span class="unit-btn-name">${ALL_LABEL}</span><span class="unit-btn-sub">Mapa completo (${units.length} ${UNIT_PLURAL} · ${topics.length} temas)</span></span><span class="count-pill" data-count="all"></span>`);
     filter.append(allBtn);
 
     for (const unit of units) {
@@ -303,6 +304,22 @@
     return parts.join("");
   }
 
+  // Deterministic Fisher–Yates shuffle seeded by a string (FNV-1a + xorshift).
+  function optionOrder(seed, n) {
+    let h = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      h ^= seed.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    const idx = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      h ^= h << 13; h ^= h >>> 17; h ^= h << 5;
+      const j = (h >>> 0) % (i + 1);
+      [idx[i], idx[j]] = [idx[j], idx[i]];
+    }
+    return idx;
+  }
+
   function quizHtml(topic) {
     const answers = quizState.get(topic.id) || new Map();
     const answered = answers.size;
@@ -312,16 +329,19 @@
       .map((q, qi) => {
         const chosen = answers.get(qi);
         const done = chosen !== undefined;
-        const opts = q.options
-          .map((opt, oi) => {
+        // Display order is a stable shuffle so the correct option is not always in the same slot.
+        const order = optionOrder(`${topic.id}:${qi}`, q.options.length);
+        const opts = order
+          .map((oi, pos) => {
             let cls = "q-opt";
             if (done && oi === q.answer) cls += " is-correct";
             else if (done && oi === chosen) cls += " is-wrong";
-            return `<button type="button" class="${cls}" data-q="${qi}" data-o="${oi}" ${done ? "disabled" : ""}><span class="q-letter">${letters[oi]}</span><span>${opt}</span></button>`;
+            return `<button type="button" class="${cls}" data-q="${qi}" data-o="${oi}" ${done ? "disabled" : ""}><span class="q-letter">${letters[pos]}</span><span>${q.options[oi]}</span></button>`;
           })
           .join("");
+        const correctLetter = letters[order.indexOf(q.answer)];
         const explain = done
-          ? `<div class="q-explain">${chosen === q.answer ? '<strong class="ok">✓ Correcto.</strong>' : `<strong class="bad">✕ Incorrecto.</strong> La respuesta es <strong>${letters[q.answer]}</strong>.`} ${q.explain}</div>`
+          ? `<div class="q-explain">${chosen === q.answer ? '<strong class="ok">✓ Correcto.</strong>' : `<strong class="bad">✕ Incorrecto.</strong> La respuesta es <strong>${correctLetter}</strong>.`} ${q.explain}</div>`
           : "";
         return `<div class="q-card"><p class="q-text"><span class="q-num">${qi + 1}.</span>${q.q}</p><div class="q-options">${opts}</div>${explain}</div>`;
       })
